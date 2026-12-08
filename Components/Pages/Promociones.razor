@@ -1,0 +1,317 @@
+@page "/promociones"
+@rendermode RenderMode.InteractiveServer
+@using MudBlazor
+@using EscuelaManagement.Data.Models
+@using EscuelaManagement.Data.Services
+@inject FirebaseService Firebase
+@inject ISnackbar Snackbar
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pt-6 pb-12">
+
+    <!-- ENCABEZADO -->
+    <div class="mb-8 d-flex align-center gap-4">
+        <MudAvatar Size="Size.Large" Style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; width: 64px; height: 64px;">
+            <MudIcon Icon="@Icons.Material.Filled.LocalOffer" Size="Size.Large" />
+        </MudAvatar>
+        <div>
+            <MudText Typo="Typo.h3" Class="font-weight-bold mb-1">Promociones y Plazos</MudText>
+            <MudText Typo="Typo.body1" Style="color: var(--mud-palette-text-secondary);">
+                Configura promociones con plazos de pago predeterminados y fecha de vigencia por curso activo.
+            </MudText>
+        </div>
+    </div>
+
+    <MudGrid>
+        <!-- FORMULARIO DE CONFIGURACIÓN -->
+        <MudItem xs="12" md="5">
+            <MudPaper Elevation="0" Class="pa-6 rounded-xxl m3-section-card" Style="background-color: var(--mud-palette-surface);">
+                <MudText Typo="Typo.h6" Class="font-weight-bold mb-4">Configurar Promoción</MudText>
+
+                <MudGrid>
+                    <!-- Selector de Cursos Activos -->
+                    <MudItem xs="12">
+                        <MudSelect T="string" Value="promoActual.CursoId" ValueChanged="OnCursoSeleccionado"
+                                   Label="Curso Activo" Variant="Variant.Outlined" Class="modern-input" Required="true">
+                            @foreach (var curso in cursosActivos)
+                            {
+                                <MudSelectItem Value="@curso.Id">@curso.Name (@curso.SinglePaymentCost.ToString("C"))</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="promoActual.NombrePromocion"
+                                      Label="Nombre de la Promoción"
+                                      Placeholder="Ej. Inscripción Anticipada"
+                                      Variant="Variant.Outlined" Class="modern-input" Required="true" />
+                    </MudItem>
+
+                    <!-- Vigencia -->
+                    <MudItem xs="12" sm="6">
+                        <MudDatePicker @bind-Date="fechaInicioPicker" Label="Válida desde" DateFormat="dd/MM/yyyy"
+                                       Variant="Variant.Outlined" Class="modern-input" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudDatePicker @bind-Date="fechaFinPicker" Label="Vigencia hasta" DateFormat="dd/MM/yyyy"
+                                       Variant="Variant.Outlined" Class="modern-input" />
+                    </MudItem>
+
+                    <!-- SECCIÓN PARA AGREGAR PLAZOS A LA PROMOCIÓN -->
+                    <MudItem xs="12" Class="mt-2">
+                        <MudDivider />
+                        <MudText Typo="Typo.subtitle2" Class="font-weight-bold mt-4 mb-2" Color="Color.Primary">
+                            Agregar Plazo a esta Promoción
+                        </MudText>
+                    </MudItem>
+
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="nuevoPlazo.NombrePlazo" Label="Etiqueta del Plazo"
+                                      Placeholder="Ej. Plan 12 Semanas" Variant="Variant.Outlined" Margin="Margin.Dense" Class="modern-input" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="string" @bind-Value="nuevoPlazo.Frecuencia" Label="Frecuencia"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Class="modern-input">
+                            <MudSelectItem Value="@("Contado")">Pago Único (Contado)</MudSelectItem>
+                            <MudSelectItem Value="@("Semanal")">Semanal</MudSelectItem>
+                            <MudSelectItem Value="@("Quincenal")">Quincenal</MudSelectItem>
+                            <MudSelectItem Value="@("Mensual")">Mensual</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+
+                    <MudItem xs="4">
+                        <MudNumericField @bind-Value="nuevoPlazo.NumeroPagos" Label="No. Pagos" Min="1"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Class="modern-input" />
+                    </MudItem>
+                    <MudItem xs="4">
+                        <MudNumericField @bind-Value="nuevoPlazo.MontoInscripcion" Label="Inscripción ($)" Min="0"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Class="modern-input" />
+                    </MudItem>
+                    <MudItem xs="4">
+                        <MudNumericField @bind-Value="nuevoPlazo.MontoParcialidad" Label="Parcialidad ($)" Min="0"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Class="modern-input" />
+                    </MudItem>
+
+                    <MudItem xs="12">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.AddCircleOutline"
+                                   OnClick="AgregarPlazoALista" Class="rounded-xl font-weight-bold" Style="text-transform: none;">
+                            Agregar Plazo (Total: @nuevoPlazo.TotalPromocion.ToString("C"))
+                        </MudButton>
+                    </MudItem>
+
+                    <!-- Lista temporal de plazos agregados -->
+                    @if (promoActual.Plazos.Any())
+                    {
+                        <MudItem xs="12">
+                            <MudPaper Elevation="0" Class="pa-3 rounded-xl" Style="background-color: var(--mud-palette-background);">
+                                <MudText Typo="Typo.caption" Class="font-weight-bold mb-2 d-block">Plazos incluidos en esta promoción:</MudText>
+                                @foreach (var plazo in promoActual.Plazos)
+                                {
+                                    <div class="d-flex align-center justify-space-between py-1">
+                                        <div>
+                                            <MudText Typo="Typo.body2" Class="font-weight-bold">@plazo.NombrePlazo (@plazo.Frecuencia)</MudText>
+                                            <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">
+                                                Inscripción: @plazo.MontoInscripcion.ToString("C") · @plazo.NumeroPagos pago(s) de @plazo.MontoParcialidad.ToString("C") · <b>Total: @plazo.TotalPromocion.ToString("C")</b>
+                                            </MudText>
+                                        </div>
+                                        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Error"
+                                                       OnClick="() => promoActual.Plazos.Remove(plazo)" />
+                                    </div>
+                                }
+                            </MudPaper>
+                        </MudItem>
+                    }
+
+                    <!-- Botón Guardar -->
+                    <MudItem xs="12" Class="mt-2">
+                        <MudButton Variant="Variant.Filled" Color="Color.Success" FullWidth="true" Size="Size.Large"
+                                   StartIcon="@Icons.Material.Filled.Save" OnClick="GuardarPromocion" Disabled="@guardando"
+                                   Class="rounded-xl font-weight-bold py-3" Style="text-transform: none;">
+                            @(string.IsNullOrEmpty(promoActual.Id) ? "Guardar Promoción" : "Actualizar Promoción")
+                        </MudButton>
+                        @if (!string.IsNullOrEmpty(promoActual.Id))
+                        {
+                            <MudButton Variant="Variant.Text" FullWidth="true" OnClick="LimpiarFormulario" Class="mt-2 rounded-xl" Style="text-transform: none;">
+                                Cancelar Edición
+                            </MudButton>
+                        }
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+        </MudItem>
+
+        <!-- TABLA DE PROMOCIONES REGISTRADAS -->
+        <MudItem xs="12" md="7">
+            <MudPaper Elevation="0" Class="pa-6 rounded-xxl m3-section-card" Style="background-color: var(--mud-palette-surface);">
+                <MudText Typo="Typo.h6" Class="font-weight-bold mb-4">Promociones Configuradas (@listaPromociones.Count)</MudText>
+
+                <MudTable Items="@listaPromociones" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Curso / Promoción</MudTh>
+                        <MudTh>Plazos</MudTh>
+                        <MudTh>Vigencia</MudTh>
+                        <MudTh>Estado</MudTh>
+                        <MudTh Style="text-align:center;">Acciones</MudTh>
+                    </HeaderContent>
+                    <RowTemplate Context="p">
+                        <MudTd DataLabel="Curso / Promoción">
+                            <MudText Typo="Typo.body2" Class="font-weight-bold">@p.CursoNombre</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Primary">@p.NombrePromocion</MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Plazos">
+                            @foreach (var pl in p.Plazos)
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block">
+                                    • <b>@pl.NombrePlazo:</b> @pl.TotalPromocion.ToString("C")
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Vigencia">
+                            <MudText Typo="Typo.caption">@p.FechaInicio.ToString("dd/MM/yy") - @p.FechaFin.ToString("dd/MM/yy")</MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Estado">
+                            @if (p.EstaVigente)
+                            {
+                                <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Filled">Vigente</MudChip>
+                            }
+                            else
+                            {
+                                <MudChip T="string" Color="Color.Default" Size="Size.Small" Variant="Variant.Outlined">Vencida</MudChip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Acciones" Style="text-align:center;">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Warning" Size="Size.Small" OnClick="() => EditarPromocion(p)" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="() => EliminarPromocion(p.Id)" />
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Align="Align.Center" Class="pa-4">Aún no hay promociones configuradas.</MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudContainer>
+
+@code {
+    private List<Course> cursosActivos = new();
+    private List<PromocionCurso> listaPromociones = new();
+    private PromocionCurso promoActual = new();
+    private PlazoPromocion nuevoPlazo = new();
+
+    private DateTime? fechaInicioPicker = DateTime.Today;
+    private DateTime? fechaFinPicker = DateTime.Today.AddDays(15);
+    private bool guardando = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+    }
+
+    private async Task CargarDatos()
+    {
+        cursosActivos = await Firebase.GetCoursesAsync();
+        listaPromociones = await Firebase.GetPromocionesAsync();
+    }
+
+    private void OnCursoSeleccionado(string cursoId)
+    {
+        promoActual.CursoId = cursoId;
+        var curso = cursosActivos.FirstOrDefault(c => c.Id == cursoId);
+        promoActual.CursoNombre = curso?.Name ?? string.Empty;
+    }
+
+    private void AgregarPlazoALista()
+    {
+        if (string.IsNullOrWhiteSpace(nuevoPlazo.NombrePlazo))
+        {
+            Snackbar.Add("Escribe una etiqueta para el plazo (ej. Contado o 12 Semanas).", Severity.Warning);
+            return;
+        }
+
+        promoActual.Plazos.Add(new PlazoPromocion
+        {
+            NombrePlazo = nuevoPlazo.NombrePlazo,
+            Frecuencia = nuevoPlazo.Frecuencia,
+            NumeroPagos = nuevoPlazo.NumeroPagos,
+            MontoInscripcion = nuevoPlazo.MontoInscripcion,
+            MontoParcialidad = nuevoPlazo.MontoParcialidad
+        });
+
+        nuevoPlazo = new PlazoPromocion();
+    }
+
+    private async Task GuardarPromocion()
+    {
+        if (string.IsNullOrEmpty(promoActual.CursoId) || string.IsNullOrWhiteSpace(promoActual.NombrePromocion))
+        {
+            Snackbar.Add("Selecciona un curso activo y asigna un nombre a la promoción.", Severity.Warning);
+            return;
+        }
+
+        if (!promoActual.Plazos.Any())
+        {
+            Snackbar.Add("Agrega al menos un plazo de pago a la promoción.", Severity.Warning);
+            return;
+        }
+
+        guardando = true;
+        try
+        {
+            promoActual.FechaInicio = fechaInicioPicker ?? DateTime.Today;
+            promoActual.FechaFin = fechaFinPicker ?? DateTime.Today.AddDays(15);
+
+            await Firebase.SavePromocionAsync(promoActual);
+            Snackbar.Add("Promoción guardada correctamente.", Severity.Success);
+            LimpiarFormulario();
+            await CargarDatos();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al guardar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private void EditarPromocion(PromocionCurso promo)
+    {
+        promoActual = new PromocionCurso
+        {
+            Id = promo.Id,
+            CursoId = promo.CursoId,
+            CursoNombre = promo.CursoNombre,
+            NombrePromocion = promo.NombrePromocion,
+            FechaInicio = promo.FechaInicio,
+            FechaFin = promo.FechaFin,
+            Activa = promo.Activa,
+            Plazos = promo.Plazos.Select(pl => new PlazoPromocion
+            {
+                NombrePlazo = pl.NombrePlazo,
+                Frecuencia = pl.Frecuencia,
+                NumeroPagos = pl.NumeroPagos,
+                MontoInscripcion = pl.MontoInscripcion,
+                MontoParcialidad = pl.MontoParcialidad
+            }).ToList()
+        };
+        fechaInicioPicker = promo.FechaInicio;
+        fechaFinPicker = promo.FechaFin;
+    }
+
+    private async Task EliminarPromocion(string id)
+    {
+        await Firebase.DeletePromocionAsync(id);
+        Snackbar.Add("Promoción eliminada.", Severity.Info);
+        await CargarDatos();
+    }
+
+    private void LimpiarFormulario()
+    {
+        promoActual = new PromocionCurso();
+        nuevoPlazo = new PlazoPromocion();
+        fechaInicioPicker = DateTime.Today;
+        fechaFinPicker = DateTime.Today.AddDays(15);
+    }
+}

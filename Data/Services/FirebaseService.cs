@@ -20,6 +20,7 @@ public class FirebaseService
     private readonly TimeSpan _cacheDurationConfig = TimeSpan.FromHours(12);
     private readonly TimeSpan _cacheDurationCourses = TimeSpan.FromMinutes(10);
     private readonly TimeSpan _cacheDurationMaterias = TimeSpan.FromMinutes(10);
+    private readonly TimeSpan _cacheDurationPromociones = TimeSpan.FromMinutes(10);
 
     // Modificamos el constructor para inyectar IMemoryCache
     public FirebaseService(IMemoryCache cache)
@@ -490,5 +491,56 @@ public class FirebaseService
     {
         DocumentReference docRef = _db.Collection("teachers").Document(id);
         await docRef.DeleteAsync();
+    }
+
+    // ==========================================
+    // --- MÉTODOS PARA PROMOCIONES DE CURSOS (Caché Aplicado) ---
+    // ==========================================
+    public async Task<List<PromocionCurso>> GetPromocionesAsync()
+    {
+        if (_cache.TryGetValue("Global_Promociones", out List<PromocionCurso>? cachedPromociones))
+        {
+            return cachedPromociones ?? new List<PromocionCurso>();
+        }
+
+        try
+        {
+            QuerySnapshot snapshot = await _db.Collection("promociones").GetSnapshotAsync();
+            var promociones = snapshot.Documents
+                .Select(d => d.ConvertTo<PromocionCurso>())
+                .OrderByDescending(p => p.FechaFin)
+                .ToList();
+
+            _cache.Set("Global_Promociones", promociones, _cacheDurationPromociones);
+            return promociones;
+        }
+        catch
+        {
+            return new List<PromocionCurso>();
+        }
+    }
+
+    public async Task SavePromocionAsync(PromocionCurso promo)
+    {
+        if (string.IsNullOrEmpty(promo.Id))
+        {
+            promo.Id = Guid.NewGuid().ToString();
+        }
+
+        promo.FechaInicio = DateTime.SpecifyKind(promo.FechaInicio.Date, DateTimeKind.Utc);
+        promo.FechaFin = DateTime.SpecifyKind(promo.FechaFin.Date, DateTimeKind.Utc);
+
+        DocumentReference docRef = _db.Collection("promociones").Document(promo.Id);
+        await docRef.SetAsync(promo);
+
+        _cache.Remove("Global_Promociones");
+    }
+
+    public async Task DeletePromocionAsync(string id)
+    {
+        DocumentReference docRef = _db.Collection("promociones").Document(id);
+        await docRef.DeleteAsync();
+
+        _cache.Remove("Global_Promociones");
     }
 }

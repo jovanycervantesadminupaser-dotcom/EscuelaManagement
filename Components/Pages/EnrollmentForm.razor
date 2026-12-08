@@ -79,7 +79,7 @@
                         <MudText Typo="Typo.h5" Class="font-weight-bold" Style="color: var(--mud-palette-text-primary);">Asignación de Asesor</MudText>
                     </div>
                     <MudSelect T="string" Label="Ejecutivo que realizó la inscripción" @bind-Value="enrollment.AsesorAsignado" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomCenter" Clearable="true" Placeholder="Opcional: Seleccione un asesor" Class="modern-input">
-                        @if(listaUsuarios != null && listaUsuarios.Any())
+                        @if (listaUsuarios != null && listaUsuarios.Any())
                         {
                             @foreach (var usuario in listaUsuarios.Where(u => u.Activo))
                             {
@@ -243,6 +243,53 @@
                     </MudSelect>
                 </MudItem>
 
+                <!-- SELECTOR DE PROMOCIÓN VIGENTE (SI EXISTE PARA EL CURSO) -->
+                @if (promocionesVigentesCurso.Any())
+                {
+                    <MudItem xs="12" Class="fade-in-suave">
+                        <MudPaper Elevation="0" Class="pa-4 rounded-xl" Style="background-color: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.35);">
+                            <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
+                                <div class="d-flex align-center gap-2">
+                                    <MudIcon Icon="@Icons.Material.Filled.LocalOffer" Color="Color.Success" />
+                                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold" Color="Color.Success">
+                                        ¡Promoción vigente disponible para este curso!
+                                    </MudText>
+                                </div>
+                                <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Filled">
+                                    Vigente hasta @promocionesVigentesCurso.First().FechaFin.ToString("dd/MM/yyyy")
+                                </MudChip>
+                            </div>
+
+                            <MudSelect T="string"
+                                       Label="Aplicar Plazo Promocional (Opcional)"
+                                       Value="@clavePlazoPromoSeleccionado"
+                                       ValueChanged="@OnPlazoPromocionSelected"
+                                       Variant="Variant.Outlined"
+                                       Clearable="true"
+                                       Placeholder="Usar precio regular del curso"
+                                       Class="modern-input">
+                                @foreach (var promo in promocionesVigentesCurso)
+                                {
+                                    @foreach (var plazo in promo.Plazos)
+                                    {
+                                        var clave = $"{promo.Id}|{plazo.NombrePlazo}";
+                                        <MudSelectItem T="string" Value="@clave">
+                                            @promo.NombrePromocion — @plazo.NombrePlazo (@plazo.Frecuencia): @plazo.NumeroPagos pago(s) de @plazo.MontoParcialidad.ToString("C") (Total: @plazo.TotalPromocion.ToString("C"))
+                                        </MudSelectItem>
+                                    }
+                                }
+                            </MudSelect>
+
+                            @if (plazoPromoSeleccionado != null && plazoPromoSeleccionado.MontoInscripcion > 0)
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block mt-2 font-weight-bold" Color="Color.Success">
+                                    Nota: Este plan promocional incluye una cuota de inscripción de @plazoPromoSeleccionado.MontoInscripcion.ToString("C").
+                                </MudText>
+                            }
+                        </MudPaper>
+                    </MudItem>
+                }
+
                 <MudItem xs="12" md="4">
                     <MudSelect T="string" Label="Turno del Curso" @bind-Value="turnoSeleccionado" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomCenter" Class="modern-input">
                         <MudSelectItem T="string" Value="@("MATUTINO")">MATUTINO</MudSelectItem>
@@ -263,7 +310,7 @@
                 </MudItem>
 
                 <MudItem xs="12" md="4">
-                    <MudSelect T="string" Label="Esquema / Plazo de Pago" Value="@enrollment.TipoPlazo" ValueChanged="@OnTipoPlazoSelected" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomCenter" Disabled="@(currentCourse == null)" Class="modern-input">
+                    <MudSelect T="string" Label="Esquema / Plazo de Pago" Value="@enrollment.TipoPlazo" ValueChanged="@OnTipoPlazoSelected" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomCenter" Disabled="@(currentCourse == null || plazoPromoSeleccionado != null)" Class="modern-input">
                         @foreach (var plan in availablePaymentPlans)
                         {
                             <MudSelectItem T="string" Value="@plan">@plan</MudSelectItem>
@@ -383,6 +430,12 @@
     private ConfiguracionEscuela configuracionEscuela = new();
     
     private List<Course> cursosDisponibles = new();
+    private List<PromocionCurso> listaPromociones = new();
+    private List<PromocionCurso> promocionesVigentesCurso = new();
+    private string? clavePlazoPromoSeleccionado;
+    private PromocionCurso? promoSeleccionada;
+    private PlazoPromocion? plazoPromoSeleccionado;
+
     private List<Student> listaAlumnosCompletos = new(); 
     private List<Usuario> listaUsuarios = new(); 
     private Student? selectedStudent;
@@ -413,6 +466,7 @@
         {
             configuracionEscuela = await Firebase.GetConfiguracionAsync() ?? new();
             cursosDisponibles = await Firebase.GetCoursesAsync();
+            listaPromociones = await Firebase.GetPromocionesAsync();
             listaAlumnosCompletos = await Firebase.GetAllStudentsAsync();
             listaUsuarios = await Firebase.GetUsuariosAsync() ?? new(); 
         }
@@ -426,7 +480,16 @@
     {
         enrollment.CourseId = courseId;
         currentCourse = cursosDisponibles.FirstOrDefault(c => c.Id == courseId);
-        
+
+        // Filtramos solo promociones vigentes para el curso elegido
+        promocionesVigentesCurso = listaPromociones
+            .Where(p => p.CursoId == courseId && p.EstaVigente)
+            .ToList();
+
+        clavePlazoPromoSeleccionado = null;
+        promoSeleccionada = null;
+        plazoPromoSeleccionado = null;
+
         availablePaymentPlans.Clear();
         availablePaymentPlans.Add("Una Sola Exhibición");
 
@@ -444,6 +507,33 @@
         enrollment.TipoPlazo = "";
         enrollment.NumeroPlazos = 0;
         enrollment.MontoPlazo = 0;
+        enrollment.PromocionId = "";
+        enrollment.NombrePromocion = "";
+        enrollment.MontoInscripcionPromo = 0;
+    }
+
+    private void OnPlazoPromocionSelected(string? clave)
+    {
+        clavePlazoPromoSeleccionado = clave;
+
+        if (string.IsNullOrEmpty(clave))
+        {
+            promoSeleccionada = null;
+            plazoPromoSeleccionado = null;
+            enrollment.TipoPlazo = "";
+            enrollment.NumeroPlazos = 0;
+            enrollment.MontoPlazo = 0;
+            enrollment.PromocionId = "";
+            enrollment.NombrePromocion = "";
+            enrollment.MontoInscripcionPromo = 0;
+            return;
+        }
+
+        var partes = clave.Split('|');
+        promoSeleccionada = promocionesVigentesCurso.FirstOrDefault(p => p.Id == partes[0]);
+        plazoPromoSeleccionado = promoSeleccionada?.Plazos.FirstOrDefault(pl => pl.NombrePlazo == partes[1]);
+
+        CalcalcularEsquemaFinanciero();
     }
 
     private void OnDiscountChanged(double value)
@@ -460,9 +550,42 @@
 
     private void CalcalcularEsquemaFinanciero()
     {
-        if (currentCourse == null || string.IsNullOrEmpty(enrollment.TipoPlazo)) return;
+        if (currentCourse == null) return;
 
         double factorDescuento = 1 - (enrollment.DiscountAmount / 100.0);
+
+        // Si hay una promoción seleccionada, aplicamos sus montos y mantenemos TipoPlazo compatible con Cobranza
+        if (promoSeleccionada != null && plazoPromoSeleccionado != null)
+        {
+            enrollment.PromocionId = promoSeleccionada.Id;
+            enrollment.NombrePromocion = $"{promoSeleccionada.NombrePromocion} - {plazoPromoSeleccionado.NombrePlazo}";
+            enrollment.MontoInscripcionPromo = plazoPromoSeleccionado.MontoInscripcion;
+
+            enrollment.TipoPlazo = plazoPromoSeleccionado.Frecuencia switch
+            {
+                "Semanal" => "Semanas",
+                "Quincenal" => "Quincenas",
+                "Mensual" => "Meses",
+                _ => "Una Sola Exhibición"
+            };
+
+            enrollment.NumeroPlazos = plazoPromoSeleccionado.NumeroPagos;
+
+            double montoBase = plazoPromoSeleccionado.MontoParcialidad > 0
+                ? plazoPromoSeleccionado.MontoParcialidad
+                : plazoPromoSeleccionado.TotalPromocion;
+
+            enrollment.MontoPlazo = Math.Round(montoBase * factorDescuento, 2);
+            return;
+        }
+        else
+        {
+            enrollment.PromocionId = "";
+            enrollment.NombrePromocion = "";
+            enrollment.MontoInscripcionPromo = 0;
+        }
+
+        if (string.IsNullOrEmpty(enrollment.TipoPlazo)) return;
 
         if (string.Equals(enrollment.TipoPlazo, "Una Sola Exhibición", StringComparison.OrdinalIgnoreCase))
         {
@@ -528,6 +651,10 @@
         selectedStudent = null;
         currentCourse = null;
         availablePaymentPlans.Clear();
+        promocionesVigentesCurso.Clear();
+        clavePlazoPromoSeleccionado = null;
+        promoSeleccionada = null;
+        plazoPromoSeleccionado = null;
         isExistingStudent = false;
         aceptaRetiroSinTutor = false;
         turnoSeleccionado = "";
@@ -619,7 +746,7 @@
             enrollment.EnrollmentDate = DateTime.UtcNow; 
             enrollment.Turno = string.Equals(turnoSeleccionado, "OTRO", StringComparison.OrdinalIgnoreCase) ? turnoManual : turnoSeleccionado;
 
-            if (string.Equals(enrollment.TipoPlazo, "Una Sola Exhibición", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(enrollment.TipoPlazo, "Una Sola Exhibición", StringComparison.OrdinalIgnoreCase) && promoSeleccionada == null)
             {
                 var curso = cursosDisponibles.FirstOrDefault(c => c.Id == enrollment.CourseId);
                 if (curso != null)
@@ -791,8 +918,17 @@
                     
                     x.Item().Text($"Esquema: {enrollment.TipoPlazo} | Plazos: {enrollment.NumeroPlazos} | Pago pactado: {enrollment.MontoPlazo.ToString("C", System.Globalization.CultureInfo.CurrentCulture)}");
                     x.Item().Text($"Descuento Aplicado: {enrollment.DiscountAmount}%");
+
+                    if (promoSeleccionada != null && plazoPromoSeleccionado != null)
+                    {
+                        x.Item().Text($"Promoción Aplicada: {promoSeleccionada.NombrePromocion} (Vigencia al {promoSeleccionada.FechaFin:dd/MM/yyyy})").SemiBold().FontColor(QuestPDF.Helpers.Colors.Green.Darken2);
+                        if (plazoPromoSeleccionado.MontoInscripcion > 0)
+                        {
+                            x.Item().Text($"Cuota de Inscripción Promocional: {plazoPromoSeleccionado.MontoInscripcion.ToString("C", System.Globalization.CultureInfo.CurrentCulture)}");
+                        }
+                    }
                     
-                    if(!string.IsNullOrEmpty(enrollment.AsesorAsignado))
+                    if (!string.IsNullOrEmpty(enrollment.AsesorAsignado))
                     {
                         x.Item().Text($"Asesor que inscribe: {enrollment.AsesorAsignado}").Italic().FontColor(QuestPDF.Helpers.Colors.Grey.Darken2);
                     }

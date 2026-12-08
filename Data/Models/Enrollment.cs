@@ -39,6 +39,19 @@ public class Enrollment
     public double MontoPlazo { get; set; }      // Guardará el costo individual de cada pago
 
     // ==============================================================
+    // PROMOCIÓN APLICADA (CONGELADA AL MOMENTO DE INSCRIBIR)
+    // ==============================================================
+
+    [FirestoreProperty]
+    public string PromocionId { get; set; } = "";
+
+    [FirestoreProperty]
+    public string NombrePromocion { get; set; } = "";
+
+    [FirestoreProperty]
+    public double MontoInscripcionPromo { get; set; } = 0;
+
+    // ==============================================================
     // CONTROL INTERNO DE VENTAS
     // ==============================================================
 
