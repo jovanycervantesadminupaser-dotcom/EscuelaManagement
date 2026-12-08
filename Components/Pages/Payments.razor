@@ -91,10 +91,34 @@
                                 <MudItem xs="12" Class="fade-in-suave">
                                     <!-- Cuadro de Resumen tipo "Ticket" Expresivo -->
                                     <MudPaper Elevation="0" Class="pa-6 rounded-xl my-3 m3-ticket-card" Style="background: linear-gradient(145deg, var(--mud-palette-background) 0%, var(--mud-palette-surface) 100%);">
-                                        <div class="d-flex justify-space-between mb-3">
+                                        
+                                        @if (!string.IsNullOrEmpty(promocionAplicadaCurso))
+                                        {
+                                            <div class="mb-3">
+                                                <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Filled.LocalOffer" Class="font-weight-bold px-2" Style="background-color: rgba(16,185,129,0.12);">
+                                                    Promo: @promocionAplicadaCurso
+                                                </MudChip>
+                                            </div>
+                                        }
+
+                                        <div class="d-flex justify-space-between mb-1">
                                             <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">Costo total (según plan):</MudText>
                                             <MudText Typo="Typo.body2" Class="font-weight-bold" Style="color: var(--mud-palette-text-primary);">@costoTotalCurso.ToString("C")</MudText>
                                         </div>
+
+                                        @if (montoInscripcionPromoCurso > 0)
+                                        {
+                                            <div class="d-flex justify-end mb-3">
+                                                <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">
+                                                    (Incluye cuota de inscripción: @montoInscripcionPromoCurso.ToString("C"))
+                                                </MudText>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="mb-2"></div>
+                                        }
+
                                         <div class="d-flex justify-space-between mb-4">
                                             <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">Total abonado a la fecha:</MudText>
                                             <MudText Typo="Typo.body2" Class="font-weight-bold" Style="color: #10b981;">@totalPagadoCurso.ToString("C")</MudText>
@@ -172,7 +196,7 @@
                             <MudText Typo="Typo.h5" Class="font-weight-bold" Style="color: var(--mud-palette-text-primary);">Historial de Transacciones</MudText>
                         </div>
                         
-                        <MudTable T="Payment" Items="@historialPagos" Elevation="0" Hover="true" Class="modern-table transparent-table">
+                        <MudTable T="Payment" Items="@historialPagos" Elevation="0" Hover="true" Breakpoint="Breakpoint.Sm" Class="modern-table transparent-table">
                             <HeaderContent>
                                 <MudTh Style="font-weight: bold; text-transform: uppercase; color: var(--mud-palette-text-secondary); font-size: 0.75rem;">Fecha</MudTh>
                                 <MudTh Style="font-weight: bold; text-transform: uppercase; color: var(--mud-palette-text-secondary); font-size: 0.75rem;">Curso / Concepto</MudTh>
@@ -350,6 +374,8 @@
     private double costoTotalCurso = 0;
     private double totalPagadoCurso = 0;
     private double montoPendienteCurso = 0;
+    private string promocionAplicadaCurso = "";
+    private double montoInscripcionPromoCurso = 0;
     private string tipoAccion = "descargar";
 
     protected override async Task OnInitializedAsync()
@@ -435,6 +461,36 @@
         CalcularSaldosCurso(courseId);
     }
 
+    private double CalcularCostoTotalInscripcion(Enrollment? enrollment, Course curso)
+    {
+        if (enrollment == null) return curso.SinglePaymentCost;
+
+        bool tienePromo = !string.IsNullOrEmpty(enrollment.PromocionId) || !string.IsNullOrEmpty(enrollment.NombrePromocion);
+        if (tienePromo)
+        {
+            int plazosPromo = enrollment.NumeroPlazos > 0 ? enrollment.NumeroPlazos : 1;
+            return Math.Round(enrollment.MontoInscripcionPromo + (plazosPromo * enrollment.MontoPlazo), 2);
+        }
+
+        string tipo = enrollment.TipoPlazo ?? "";
+        bool esPagoUnico = tipo.Contains("exhibición", StringComparison.OrdinalIgnoreCase) || 
+                           tipo.Contains("exhibicion", StringComparison.OrdinalIgnoreCase) || 
+                           tipo.Contains("único", StringComparison.OrdinalIgnoreCase) || 
+                           tipo.Contains("unico", StringComparison.OrdinalIgnoreCase) ||
+                           tipo.Contains("contado", StringComparison.OrdinalIgnoreCase);
+
+        if (esPagoUnico)
+        {
+            return curso.SinglePaymentCost * (1 - (enrollment.DiscountAmount / 100.0));
+        }
+        else
+        {
+            int plazos = enrollment.NumeroPlazos > 0 ? enrollment.NumeroPlazos : 1;
+            double montoPlazo = enrollment.MontoPlazo > 0 ? enrollment.MontoPlazo : 0;
+            return montoPlazo > 0 ? (plazos * montoPlazo) : (curso.SinglePaymentCost * (1 - (enrollment.DiscountAmount / 100.0)));
+        }
+    }
+
     private void CalcularSaldosCurso(string courseId)
     {
         var curso = todosLosCursos.FirstOrDefault(c => c.Id == courseId);
@@ -442,24 +498,9 @@
 
         if (curso != null && enrollment != null)
         {
-            string tipo = enrollment.TipoPlazo ?? "";
-            bool esPagoUnico = tipo.Contains("exhibición", StringComparison.OrdinalIgnoreCase) || 
-                               tipo.Contains("exhibicion", StringComparison.OrdinalIgnoreCase) || 
-                               tipo.Contains("único", StringComparison.OrdinalIgnoreCase) || 
-                               tipo.Contains("unico", StringComparison.OrdinalIgnoreCase) ||
-                               tipo.Contains("contado", StringComparison.OrdinalIgnoreCase);
-
-            if (esPagoUnico)
-            {
-                costoTotalCurso = curso.SinglePaymentCost * (1 - (enrollment.DiscountAmount / 100.0));
-            }
-            else
-            {
-                int plazos = enrollment.NumeroPlazos > 0 ? enrollment.NumeroPlazos : 1;
-                double montoPlazo = enrollment.MontoPlazo > 0 ? enrollment.MontoPlazo : 0;
-                
-                costoTotalCurso = montoPlazo > 0 ? (plazos * montoPlazo) : (curso.SinglePaymentCost * (1 - (enrollment.DiscountAmount / 100.0)));
-            }
+            costoTotalCurso = CalcularCostoTotalInscripcion(enrollment, curso);
+            promocionAplicadaCurso = enrollment.NombrePromocion ?? "";
+            montoInscripcionPromoCurso = !string.IsNullOrEmpty(promocionAplicadaCurso) ? enrollment.MontoInscripcionPromo : 0;
 
             totalPagadoCurso = historialPagos.Where(p => p.CourseId == courseId).Sum(p => p.Amount);
             montoPendienteCurso = costoTotalCurso - totalPagadoCurso;
@@ -477,6 +518,8 @@
         costoTotalCurso = 0;
         totalPagadoCurso = 0;
         montoPendienteCurso = 0;
+        promocionAplicadaCurso = "";
+        montoInscripcionPromoCurso = 0;
     }
 
     private async Task GuardarYEnviarCorreo()
@@ -684,30 +727,11 @@
                     x.Item().Background(QuestPDF.Helpers.Colors.Grey.Lighten3).Padding(5).Text("Resumen Actual del Estado de Cuenta").SemiBold();
                     
                     var enrollment = enrollmentsDelAlumno.FirstOrDefault(e => e.CourseId == curso.Id);
-                    double costoTotal = 0;
-                    
-                    if (enrollment != null)
-                    {
-                        string tipo = enrollment.TipoPlazo ?? "";
-                        bool esPagoUnico = tipo.Contains("exhibición", StringComparison.OrdinalIgnoreCase) || 
-                                           tipo.Contains("unico", StringComparison.OrdinalIgnoreCase) ||
-                                           tipo.Contains("único", StringComparison.OrdinalIgnoreCase) ||
-                                           tipo.Contains("contado", StringComparison.OrdinalIgnoreCase);
+                    double costoTotal = CalcularCostoTotalInscripcion(enrollment, curso);
 
-                        if (esPagoUnico)
-                        {
-                            costoTotal = curso.SinglePaymentCost * (1 - (enrollment.DiscountAmount / 100.0));
-                        }
-                        else
-                        {
-                            int plazos = enrollment.NumeroPlazos > 0 ? enrollment.NumeroPlazos : 1;
-                            double montoPlazo = enrollment.MontoPlazo > 0 ? enrollment.MontoPlazo : 0;
-                            costoTotal = montoPlazo > 0 ? (plazos * montoPlazo) : (curso.SinglePaymentCost * (1 - (enrollment.DiscountAmount / 100.0)));
-                        }
-                    }
-                    else 
+                    if (enrollment != null && !string.IsNullOrEmpty(enrollment.NombrePromocion))
                     {
-                        costoTotal = curso.SinglePaymentCost;
+                        x.Item().Text($"Promoción Aplicada: {enrollment.NombrePromocion}").SemiBold().FontColor(QuestPDF.Helpers.Colors.Green.Darken2);
                     }
 
                     double yaPagado = historialPagos.Where(p => p.CourseId == curso.Id && p.Id != pago.Id).Sum(p => p.Amount) + pago.Amount;
@@ -715,6 +739,10 @@
                     if (restante < 0) restante = 0;
 
                     x.Item().Text($"Costo Total (según plan de pagos): {costoTotal.ToString("C")}");
+                    if (enrollment != null && !string.IsNullOrEmpty(enrollment.NombrePromocion) && enrollment.MontoInscripcionPromo > 0)
+                    {
+                        x.Item().Text($"  (Incluye cuota de inscripción promocional de {enrollment.MontoInscripcionPromo.ToString("C")})").FontSize(10).Italic().FontColor(QuestPDF.Helpers.Colors.Grey.Darken2);
+                    }
                     x.Item().Text($"Total Cubierto (incluyendo este pago): {yaPagado.ToString("C")}");
                     x.Item().Text($"Saldo Restante por Liquidar: {restante.ToString("C")}").Bold().FontColor(restante > 0 ? QuestPDF.Helpers.Colors.Red.Medium : QuestPDF.Helpers.Colors.Green.Medium);
                 });

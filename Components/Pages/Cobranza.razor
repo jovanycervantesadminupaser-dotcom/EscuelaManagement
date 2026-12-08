@@ -91,7 +91,7 @@
 
             @* TABLA PRINCIPAL DE DEUDORES M3 *@
             <MudPaper Elevation="0" Class="pa-8 rounded-xxl m3-section-card" Style="background-color: var(--mud-palette-surface);">
-                <MudTable T="DebtorRowViewModel" Items="@listaDebidores" Elevation="0" Hover="true" Class="modern-table transparent-table" Filter="new Func<DebtorRowViewModel,bool>(FilterFunc)">
+                <MudTable T="DebtorRowViewModel" Items="@listaDebidores" Elevation="0" Hover="true" Breakpoint="Breakpoint.Sm" Class="modern-table transparent-table" Filter="new Func<DebtorRowViewModel,bool>(FilterFunc)">
                     <ToolBarContent>
                         <div class="d-flex align-center">
                             <MudAvatar Variant="Variant.Filled" Size="Size.Medium" Style="background-color: rgba(59,130,246,0.15); color: #3b82f6;" Class="mr-3 rounded-lg">
@@ -100,12 +100,12 @@
                             <MudText Typo="Typo.h5" Class="font-weight-bold" Style="color: var(--mud-palette-text-primary);">Lista de Alumnos con Saldos Pendientes</MudText>
                         </div>
                         <MudSpacer />
-                        <MudTextField T="string" @bind-Value="searchString" Placeholder="Buscar por nombre o curso..." Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mt-0 modern-input" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="max-width: 350px;" />
+                        <MudTextField T="string" @bind-Value="searchString" Placeholder="Buscar por nombre, curso o promoción..." Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mt-0 modern-input" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="max-width: 350px;" />
                     </ToolBarContent>
                     <HeaderContent>
                         <MudTh Style="font-weight: bold; text-transform: uppercase; color: var(--mud-palette-text-secondary); font-size: 0.75rem;">Alumno</MudTh>
                         <MudTh Style="font-weight: bold; text-transform: uppercase; color: var(--mud-palette-text-secondary); font-size: 0.75rem;">Curso Inscrito</MudTh>
-                        <MudTh Style="font-weight: bold; text-transform: uppercase; color: var(--mud-palette-text-secondary); font-size: 0.75rem; text-align: right;">Costo (Con Desc.)</MudTh>
+                        <MudTh Style="font-weight: bold; text-transform: uppercase; color: var(--mud-palette-text-secondary); font-size: 0.75rem; text-align: right;">Costo Pactado</MudTh>
                         <MudTh Style="font-weight: bold; text-transform: uppercase; color: var(--mud-palette-text-secondary); font-size: 0.75rem; text-align: right;">Total Pagado</MudTh>
                         <MudTh Style="font-weight: bold; text-transform: uppercase; color: var(--mud-palette-text-secondary); font-size: 0.75rem; text-align: right;">Saldo Vencido</MudTh>
                         <MudTh Style="font-weight: bold; text-transform: uppercase; color: var(--mud-palette-text-secondary); font-size: 0.75rem; text-align: center;">Acciones</MudTh>
@@ -115,8 +115,24 @@
                             <MudText Typo="Typo.body1" Class="font-weight-bold" Style="color: var(--mud-palette-text-primary);">@context.StudentName</MudText>
                             <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">Tutor: @context.GuardianName | Tel: @context.GuardianPhone</MudText>
                         </MudTd>
-                        <MudTd DataLabel="Curso Inscrito" Style="color: var(--mud-palette-text-secondary);">@context.CourseName</MudTd>
-                        <MudTd DataLabel="Costo" Style="text-align: right; color: var(--mud-palette-text-primary);">@context.TotalCost.ToString("C")</MudTd>
+                        <MudTd DataLabel="Curso Inscrito">
+                            <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-primary);">@context.CourseName</MudText>
+                            @if (!string.IsNullOrEmpty(context.NombrePromocion))
+                            {
+                                <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Filled.LocalOffer" Class="mt-1 px-2 font-weight-bold" Style="background-color: rgba(16,185,129,0.12);">
+                                    @context.NombrePromocion
+                                </MudChip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Costo Pactado" Style="text-align: right; color: var(--mud-palette-text-primary);">
+                            <div>@context.TotalCost.ToString("C")</div>
+                            @if (context.MontoInscripcionPromo > 0)
+                            {
+                                <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">
+                                    Incl. Insc: @context.MontoInscripcionPromo.ToString("C")
+                                </MudText>
+                            }
+                        </MudTd>
                         <MudTd DataLabel="Total Pagado" Style="text-align: right;" Class="font-weight-bold" Color="Color.Success">
                             <span style="color: #10b981;">@context.TotalPaid.ToString("C")</span>
                         </MudTd>
@@ -232,6 +248,8 @@
         public string GuardianEmail { get; set; } = "";
         public string CourseId { get; set; } = "";
         public string CourseName { get; set; } = "";
+        public string NombrePromocion { get; set; } = "";
+        public double MontoInscripcionPromo { get; set; } = 0;
         public double TotalCost { get; set; }
         public double TotalPaid { get; set; }
         public double PendingBalance { get; set; }
@@ -258,14 +276,28 @@
                     var curso = todosLosCursos.FirstOrDefault(c => c.Id == inscripcion.CourseId);
                     if (curso != null)
                     {
-                        double costoConDescuento = curso.SinglePaymentCost * (1 - (inscripcion.DiscountAmount / 100.0));
+                        bool tienePromo = !string.IsNullOrEmpty(inscripcion.PromocionId) || !string.IsNullOrEmpty(inscripcion.NombrePromocion);
+                        string tipoPeriodo = string.IsNullOrEmpty(inscripcion.TipoPlazo) ? "Semanas" : inscripcion.TipoPlazo;
+                        int totalPeriodos = inscripcion.NumeroPlazos > 0 ? inscripcion.NumeroPlazos : (tienePromo ? 1 : 12);
+
+                        double costoConDescuento;
+                        double costoPorPeriodo;
+                        double inscripcionPromo = tienePromo ? inscripcion.MontoInscripcionPromo : 0;
+
+                        if (tienePromo)
+                        {
+                            costoPorPeriodo = inscripcion.MontoPlazo;
+                            costoConDescuento = Math.Round(inscripcionPromo + (totalPeriodos * costoPorPeriodo), 2);
+                        }
+                        else
+                        {
+                            costoConDescuento = curso.SinglePaymentCost * (1 - (inscripcion.DiscountAmount / 100.0));
+                            costoPorPeriodo = inscripcion.MontoPlazo > 0 ? inscripcion.MontoPlazo : (costoConDescuento / totalPeriodos);
+                        }
+
                         double abonadoAFecha = pagos.Where(p => p.CourseId == inscripcion.CourseId).Sum(p => p.Amount);
                         double saldoGlobalRestante = costoConDescuento - abonadoAFecha;
                         double montoExigibleHoy = 0;
-
-                        string tipoPeriodo = string.IsNullOrEmpty(inscripcion.TipoPlazo) ? "Semanas" : inscripcion.TipoPlazo;
-                        int totalPeriodos = inscripcion.NumeroPlazos > 0 ? inscripcion.NumeroPlazos : 12;
-                        double costoPorPeriodo = inscripcion.MontoPlazo > 0 ? inscripcion.MontoPlazo : (costoConDescuento / totalPeriodos);
 
                         if (tipoPeriodo.Contains("exhibición", StringComparison.OrdinalIgnoreCase) || 
                             tipoPeriodo.Contains("exhibicion", StringComparison.OrdinalIgnoreCase) || 
@@ -286,7 +318,7 @@
                             else if (tipoPeriodo == "Meses") periodosTranscurridos = (int)(diasTranscurridos / 30) + 1;
 
                             if (periodosTranscurridos > totalPeriodos) periodosTranscurridos = totalPeriodos;
-                            montoExigibleHoy = periodosTranscurridos * costoPorPeriodo;
+                            montoExigibleHoy = inscripcionPromo + (periodosTranscurridos * costoPorPeriodo);
                         }
 
                         double montoVencidoReal = montoExigibleHoy - abonadoAFecha;
@@ -303,6 +335,8 @@
                                 GuardianEmail = alumno.Guardian.Email ?? "",
                                 CourseId = curso.Id,
                                 CourseName = curso.Name ?? "Sin nombre",
+                                NombrePromocion = inscripcion.NombrePromocion ?? "",
+                                MontoInscripcionPromo = inscripcionPromo,
                                 TotalCost = costoConDescuento,
                                 TotalPaid = abonadoAFecha,
                                 PendingBalance = montoVencidoReal,
@@ -329,7 +363,8 @@
     {
         if (string.IsNullOrWhiteSpace(searchString)) return true;
         return (row.StudentName?.Contains(searchString, StringComparison.OrdinalIgnoreCase) ?? false) || 
-               (row.CourseName?.Contains(searchString, StringComparison.OrdinalIgnoreCase) ?? false);
+               (row.CourseName?.Contains(searchString, StringComparison.OrdinalIgnoreCase) ?? false) ||
+               (row.NombrePromocion?.Contains(searchString, StringComparison.OrdinalIgnoreCase) ?? false);
     }
 
     private async Task EnviarRecordatorioWhatsApp(DebtorRowViewModel deudor)
@@ -410,8 +445,17 @@
                         x.Item().Text($"Tutor responsable: {deudor.GuardianName}");
                         x.Item().Text($"Curso: {deudor.CourseName}");
 
+                        if (!string.IsNullOrEmpty(deudor.NombrePromocion))
+                        {
+                            x.Item().Text($"Promoción Aplicada: {deudor.NombrePromocion}").SemiBold().FontColor(QuestPDF.Helpers.Colors.Green.Darken2);
+                        }
+
                         x.Item().Background(QuestPDF.Helpers.Colors.Grey.Lighten3).Padding(5).Text("Resumen General de Saldos").SemiBold();
-                        x.Item().Text($"Costo Total Estructural: {deudor.TotalCost.ToString("C")}");
+                        x.Item().Text($"Costo Total Pactado: {deudor.TotalCost.ToString("C")}");
+                        if (deudor.MontoInscripcionPromo > 0)
+                        {
+                            x.Item().Text($"  (Incluye cuota de inscripción promocional de {deudor.MontoInscripcionPromo.ToString("C")})").FontSize(9).Italic().FontColor(QuestPDF.Helpers.Colors.Grey.Darken2);
+                        }
                         x.Item().Text($"Total Cubierto a la Fecha: {deudor.TotalPaid.ToString("C")}").FontColor(QuestPDF.Helpers.Colors.Green.Medium);
                         x.Item().Text($"SALDO CRÍTICO VENCIDO: {deudor.PendingBalance.ToString("C")}").Bold().FontColor(QuestPDF.Helpers.Colors.Red.Medium);
 
